@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SAF Clinic — Admin Panel</title>
+<meta name="robots" content="noindex, nofollow">
+
+<!--
+  ============================================================
+  SAF CLINIC — ADMIN PANEL
+  ============================================================
+  Manage clinic name, tagline, working hours, and services here.
+  Changes save to Supabase and appear on the public site (index.html)
+  automatically the next time someone loads it.
+
+  SETUP REQUIRED (one-time):
+  1) Run the SQL from index.html's setup comment (SAFSettings + SAFServices
+     tables) in your Supabase SQL Editor, if you haven't already.
+  2) Create an admin login: Supabase Dashboard → Authentication → Users →
+     Add user (email + password). Use that to log in below.
+  3) In Authentication → Settings, turn OFF public sign-ups so only you
+     can access this panel.
+  4) This file is NOT linked from the public site — keep its URL private.
+     Anyone with the link can reach the login screen, but only your admin
+     login can actually save changes (enforced by Supabase RLS).
+  ============================================================
+-->
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+<style>
+  :root{
+    --bg:            #F7FAF9;
+    --bg-alt:        #EEF5F3;
+    --ink:           #14302D;
+    --ink-soft:      #4B6663;
+    --line:          #DCE8E5;
+    --teal-deep:     #0F6E6E;
+    --teal:          #17948C;
+    --teal-tint:     #E4F3F1;
+    --white:         #FFFFFF;
+    --danger:        #B5493A;
+    --danger-tint:   #FBEAE7;
+
+    --font-display:  'Newsreader', Georgia, serif;
+    --font-body:     'Inter', -apple-system, sans-serif;
+    --radius-sm: 10px;
+    --radius-md: 16px;
+    --shadow-sm: 0 1px 3px rgba(15,53,50,0.08);
+    --shadow-md: 0 8px 24px rgba(15,53,50,0.10);
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  body{
+    font-family:var(--font-body); background:var(--bg); color:var(--ink);
+    line-height:1.5; -webkit-font-smoothing:antialiased;
+  }
+  h1,h2,h3{ font-family:var(--font-display); font-weight:600; }
+  button{ font-family:inherit; cursor:pointer; }
+  input, select, textarea{ font-family:inherit; }
+  .wrap{ max-width:880px; margin:0 auto; padding:0 20px; }
+
+  /* ---- Top bar ---- */
+  .topbar{
+    background:var(--white); border-bottom:1px solid var(--line);
+    padding:16px 0; position:sticky; top:0; z-index:10;
+  }
+  .topbar .wrap{ display:flex; align-items:center; justify-content:space-between; max-width:960px; }
+  .topbar .brand{ display:flex; align-items:center; gap:10px; }
+  .topbar .brand-mark{
+    width:34px; height:34px; border-radius:50%;
+    background:linear-gradient(160deg,var(--teal) 0%, var(--teal-deep) 100%);
+    color:#fff; display:flex; align-items:center; justify-content:center;
+    font-family:var(--font-display); font-weight:600; font-size:.85rem;
+  }
+  .topbar h1{ font-size:1.05rem; }
+  .topbar .sub{ font-size:.72rem; color:var(--ink-soft); }
+  .logout-btn{
+    background:transparent; border:1.5px solid var(--line); color:var(--ink-soft);
+    padding:9px 16px; border-radius:999px; font-size:.82rem; font-weight:600;
+    transition:border-color .2s ease, color .2s ease;
+  }
+  .logout-btn:hover{ border-color:var(--danger); color:var(--danger); }
+
+  /* ---- Admin section menu ---- */
+  .admin-menu{
+    background:var(--white); border-bottom:1px solid var(--line);
+    position:sticky; top:65px; z-index:9;
+  }
+  .admin-menu-inner{
+    display:flex; gap:4px; max-width:960px; overflow-x:auto;
+  }
+  .menu-btn{
+    border:none; background:transparent; padding:14px 18px; font-size:.88rem; font-weight:600;
+    color:var(--ink-soft); white-space:nowrap; border-bottom:2.5px solid transparent;
+    transition:color .2s ease, border-color .2s ease;
+  }
+  .menu-btn:hover{ color:var(--teal-deep); }
+  .menu-btn.active{ color:var(--teal-deep); border-bottom-color:var(--teal-deep); }
+
+  main{ max-width:960px; margin:0 auto; padding:36px 20px 80px; }
+
+  /* ---- Login screen ---- */
+  .login-screen{
+    min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px;
+  }
+  .login-card{
+    background:var(--white); border:1px solid var(--line); border-radius:var(--radius-md);
+    padding:36px; width:100%; max-width:380px; box-shadow:var(--shadow-md); text-align:center;
+  }
+  .login-card .brand-mark{
+    width:52px; height:52px; border-radius:50%; margin:0 auto 16px;
+    background:linear-gradient(160deg,var(--teal) 0%, var(--teal-deep) 100%);
+    color:#fff; display:flex; align-items:center; justify-content:center;
+    font-family:var(--font-display); font-weight:600; font-size:1.1rem;
+  }
+  .login-card h2{ font-size:1.3rem; margin-bottom:6px; }
+  .login-card p.sub{ color:var(--ink-soft); font-size:.85rem; margin-bottom:24px; }
+
+  /* ---- Shared form styles ---- */
+  .field{ margin-bottom:16px; text-align:left; }
+  .field label{ display:block; font-size:.82rem; font-weight:600; margin-bottom:6px; }
+  .field input, .field select, .field textarea{
+    width:100%; padding:11px 13px; border:1.5px solid var(--line); border-radius:var(--radius-sm);
+    font-size:.92rem; background:var(--bg); color:var(--ink);
+    transition:border-color .15s ease, background .15s ease;
+  }
+  .field input:focus, .field select:focus, .field textarea:focus{ border-color:var(--teal); background:#fff; outline:none; }
+  .field textarea{ resize:vertical; min-height:64px; }
+  .field-row{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+
+  .btn-primary{
+    background:var(--teal-deep); color:#fff; border:none;
+    padding:13px 22px; border-radius:999px; font-weight:600; font-size:.92rem; width:100%;
+    transition:background .2s ease;
+  }
+  .btn-primary:hover:not(:disabled){ background:var(--teal); }
+  .btn-primary:disabled{ opacity:.6; cursor:not-allowed; }
+
+  .error-msg{
+    background:var(--danger-tint); color:var(--danger); border-radius:var(--radius-sm);
+    padding:10px 14px; font-size:.82rem; margin-bottom:16px; display:none; text-align:left;
+  }
+  .error-msg.show{ display:block; }
+  .success-msg{
+    background:var(--teal-tint); color:var(--teal-deep); border-radius:var(--radius-sm);
+    padding:10px 14px; font-size:.82rem; margin-bottom:16px; display:none; text-align:left;
+  }
+  .success-msg.show{ display:block; }
+
+  /* ---- PIN lock screen ---- */
+  .pin-screen{
+    min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px;
+    background:#E3F5E5; /* light green */
+  }
+  .pin-card{
+    background:var(--white); border:1px solid var(--line); border-radius:var(--radius-md);
+    padding:40px 36px; width:100%; max-width:360px; box-shadow:var(--shadow-md); text-align:center;
+  }
+  .pin-clinic-name{ font-family:var(--font-display); font-weight:600; font-size:1.5rem; margin-bottom:6px; }
+  .pin-sub{ font-size:.85rem; color:var(--ink-soft); margin-bottom:26px; }
+  .pin-input{
+    width:100%; text-align:center; font-size:1.6rem; letter-spacing:.5em;
+    padding:14px 10px 14px 20px; border:1.5px solid var(--line); border-radius:var(--radius-sm);
+    background:var(--bg); color:var(--ink);
+  }
+  .pin-input:focus{ border-color:var(--teal); background:#fff; outline:none; }
+  .pin-error{
+    color:var(--danger); font-size:.82rem; margin-top:10px; display:none;
+  }
+  .pin-error.show{ display:block; }
+  .auth-tabs{
+    display:flex; background:var(--bg-alt); border-radius:999px; padding:4px; margin-bottom:22px;
+  }
+  .auth-tab{
+    flex:1; border:none; background:transparent; padding:9px 0; border-radius:999px;
+    font-size:.84rem; font-weight:600; color:var(--ink-soft); transition:background .2s ease, color .2s ease;
+  }
+  .auth-tab.active{ background:var(--white); color:var(--teal-deep); box-shadow:var(--shadow-sm); }
+  .toast{
+    position:fixed; bottom:24px; left:50%; transform:translateX(-50%) translateY(120%);
+    background:var(--ink); color:#fff; padding:12px 22px; border-radius:999px;
+    font-size:.85rem; font-weight:500; transition:transform .25s ease; z-index:100;
+  }
+  .toast.show{ transform:translateX(-50%) translateY(0); }
+
+  /* ---- Panel cards ---- */
+  .panel{
+    background:var(--white); border:1px solid var(--line); border-radius:var(--radius-md);
+    padding:28px; box-shadow:var(--shadow-sm); margin-bottom:28px;
+  }
+  .panel-head{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:20px; }
+  .panel-head h2{ font-size:1.15rem; }
+  .panel-head p{ font-size:.82rem; color:var(--ink-soft); margin-top:4px; }
+
+  /* ---- Services table ---- */
+  .service-row{
+    display:grid; grid-template-columns:1.4fr .7fr 1.6fr auto auto; gap:10px; align-items:center;
+    padding:12px 0; border-bottom:1px solid var(--line);
+  }
+  .service-row:last-child{ border-bottom:none; }
+  .service-row input, .service-row textarea{
+    padding:9px 11px; border:1.5px solid var(--line); border-radius:8px; font-size:.85rem;
+    background:var(--bg); width:100%;
+  }
+  .service-row input:focus, .service-row textarea:focus{ border-color:var(--teal); background:#fff; outline:none; }
+  .row-actions{ display:flex; gap:8px; }
+  .icon-btn{
+    border:1.5px solid var(--line); background:#fff; border-radius:8px; padding:8px 10px;
+    font-size:.78rem; font-weight:600; transition:border-color .15s ease, color .15s ease;
+  }
+  .icon-btn.save{ color:var(--teal-deep); }
+  .icon-btn.save:hover{ border-color:var(--teal); background:var(--teal-tint); }
+  .icon-btn.delete{ color:var(--danger); }
+  .icon-btn.delete:hover{ border-color:var(--danger); background:var(--danger-tint); }
+  .active-toggle{ display:flex; align-items:center; gap:6px; font-size:.78rem; color:var(--ink-soft); white-space:nowrap; }
+
+  .add-service-btn{
+    margin-top:16px; background:var(--teal-tint); color:var(--teal-deep); border:1.5px dashed var(--teal-light, var(--teal));
+    padding:12px; border-radius:var(--radius-sm); font-weight:600; font-size:.88rem; width:100%;
+    transition:background .2s ease;
+  }
+  .add-service-btn:hover{ background:#d9efec; }
+
+  .appt-row{
+    display:grid; grid-template-columns:1fr 1fr 1.2fr 1fr 1fr 1.4fr auto; gap:10px; align-items:center;
+    padding:12px 0; border-bottom:1px solid var(--line); font-size:.85rem;
+  }
+  .appt-row:last-child{ border-bottom:none; }
+  .appt-ref{ font-weight:700; color:var(--teal-deep); }
+  .appt-sub{ color:var(--ink-soft); font-size:.78rem; }
+  .appt-date-heading{
+    font-family:var(--font-display); font-weight:600; font-size:1rem; color:var(--ink);
+    background:var(--teal-tint); padding:10px 16px; border-radius:var(--radius-sm);
+    margin:22px 0 6px;
+  }
+  .appt-date-heading:first-child{ margin-top:0; }
+  .appt-date-count{ font-family:var(--font-body); font-weight:500; font-size:.82rem; color:var(--teal-deep); }
+  @media (max-width: 860px){
+    .appt-row{ grid-template-columns:1fr; background:var(--bg-alt); border-radius:var(--radius-sm); padding:14px; margin-bottom:10px; border:1px solid var(--line); }
+  }
+
+  /* ---- Finance ---- */
+  .finance-summary{
+    display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:22px;
+  }
+  .finance-summary-card{
+    background:var(--bg-alt); border:1px solid var(--line); border-radius:var(--radius-sm);
+    padding:16px 18px;
+  }
+  .finance-summary-card .label{ font-size:.75rem; text-transform:uppercase; letter-spacing:.04em; color:var(--ink-soft); margin-bottom:4px; }
+  .finance-summary-card .value{ font-family:var(--font-display); font-weight:600; font-size:1.3rem; }
+  .finance-summary-card.collection .value{ color:#1DA851; }
+  .finance-summary-card.expense .value{ color:var(--danger); }
+  .finance-row{
+    display:grid; grid-template-columns:1fr .8fr 1fr 1.6fr auto; gap:10px; align-items:center;
+    padding:12px 0; border-bottom:1px solid var(--line); font-size:.85rem;
+  }
+  .finance-row:last-child{ border-bottom:none; }
+  .finance-type-badge{
+    display:inline-block; padding:3px 10px; border-radius:999px; font-size:.75rem; font-weight:600;
+  }
+  .finance-type-badge.Collection{ background:#E4F7EC; color:#1DA851; }
+  .finance-type-badge.Expense{ background:var(--danger-tint); color:var(--danger); }
+  @media (max-width: 860px){
+    .finance-summary{ grid-template-columns:1fr; }
+    .finance-row{ grid-template-columns:1fr; background:var(--bg-alt); border-radius:var(--radius-sm); padding:14px; margin-bottom:10px; border:1px solid var(--line); }
+  }
+
+  .col-labels{
+    display:grid; grid-template-columns:1.4fr .7fr 1.6fr auto auto; gap:10px;
+    font-size:.72rem; text-transform:uppercase; letter-spacing:.05em; color:var(--ink-soft);
+    padding-bottom:8px; border-bottom:2px solid var(--line); margin-bottom:4px;
+  }
+
+  @media (max-width: 720px){
+    .service-row, .col-labels{ grid-template-columns:1fr; }
+    .col-labels{ display:none; }
+    .service-row{ background:var(--bg-alt); border-radius:var(--radius-sm); padding:14px; margin-bottom:10px; border:1px solid var(--line); }
+    .field-row{ grid-template-columns:1fr; }
+    .row-actions{ margin-top:6px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ============ PIN LOCK SCREEN ============ -->
+<div class="pin-screen" id="pin-screen">
+  <div class="pin-card">
+    <div class="pin-clinic-name" id="pin-clinic-name">SAF Clinic</div>
+    <div class="pin-sub">Enter PIN to access the admin panel</div>
+    <form id="pin-form">
+      <input type="password" id="pin-input" class="pin-input" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="••••" autocomplete="off" autofocus>
+      <div class="pin-error" id="pin-error">Incorrect PIN. Try again.</div>
+      <button type="submit" class="btn-primary" style="margin-top:16px;">Unlock</button>
+    </form>
+  </div>
+</div>
+
+<!-- ============ ADMIN DASHBOARD (no login required) ============ -->
+<div id="dashboard" style="display:none;">
+  <div class="topbar">
+    <div class="wrap">
+      <div class="brand">
+        <div class="brand-mark" id="brand-mark">SAF</div>
+        <div>
+          <h1 id="topbar-title">SAF Clinic — Admin</h1>
+          <div class="sub">Manage clinic info &amp; services</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ---- Menu ---- -->
+  <nav class="admin-menu">
+    <div class="wrap admin-menu-inner">
+      <button type="button" class="menu-btn active" data-panel="panel-appointments">Appointments</button>
+      <button type="button" class="menu-btn" data-panel="panel-clinic-info">Clinic Info</button>
+      <button type="button" class="menu-btn" data-panel="panel-services">Services</button>
+      <button type="button" class="menu-btn" data-panel="panel-finance">Collection &amp; Expenses</button>
+    </div>
+  </nav>
+
+  <main>
+    <!-- ---- Clinic Info Panel ---- -->
+    <section class="panel" id="panel-clinic-info" style="display:none;">
+      <div class="panel-head">
+        <div>
+          <h2>Clinic Info</h2>
+          <p>Name, tagline, and working hours shown across the site.</p>
+        </div>
+      </div>
+      <form id="settings-form">
+        <div class="field-row">
+          <div class="field">
+            <label for="s-name">Clinic name</label>
+            <input type="text" id="s-name" required>
+          </div>
+          <div class="field">
+            <label for="s-tagline">Tagline</label>
+            <input type="text" id="s-tagline" required>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="s-open">Opening time</label>
+            <input type="time" id="s-open" required>
+          </div>
+          <div class="field">
+            <label for="s-close">Closing time</label>
+            <input type="time" id="s-close" required>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="s-days">Working days text <span style="font-weight:400;color:var(--ink-soft)">(e.g. "Mon – Sat")</span></label>
+            <input type="text" id="s-days" required>
+          </div>
+          <div class="field">
+            <label for="s-closed">Closed note <span style="font-weight:400;color:var(--ink-soft)">(e.g. "Sunday: Closed")</span></label>
+            <input type="text" id="s-closed" required>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="s-contact">Contact number</label>
+            <input type="tel" id="s-contact" placeholder="e.g. +91 12345 67890">
+          </div>
+          <div class="field">
+            <label for="s-address">Address</label>
+            <input type="text" id="s-address" placeholder="Clinic address">
+          </div>
+        </div>
+        <button type="submit" class="btn-primary" id="settings-save-btn" style="width:auto; padding:12px 26px;">Save Clinic Info</button>
+      </form>
+    </section>
+
+    <!-- ---- Services Panel ---- -->
+    <section class="panel" id="panel-services" style="display:none;">
+      <div class="panel-head">
+        <div>
+          <h2>Services</h2>
+          <p>Add, edit, or remove services. Unchecking "Active" hides a service from the public site without deleting it.</p>
+        </div>
+      </div>
+
+      <div class="col-labels">
+        <div>Name</div><div>Price (₹)</div><div>Description</div><div>Active</div><div></div>
+      </div>
+      <div id="services-list"><!-- rows injected by JS --></div>
+
+      <button type="button" class="add-service-btn" id="add-service-btn">+ Add New Service</button>
+    </section>
+
+    <!-- ---- Appointments Panel ---- -->
+    <section class="panel" id="panel-appointments">
+      <div class="panel-head">
+        <div>
+          <h2>Appointments</h2>
+          <p>Bookings submitted from the public site, newest first.</p>
+        </div>
+      </div>
+      <div style="display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; margin-bottom:16px;">
+        <div class="field" style="max-width:340px; margin-bottom:0; flex:1; min-width:220px;">
+          <input type="text" id="appt-search" placeholder="Search by patient name or mobile number">
+        </div>
+        <button type="button" class="icon-btn save" id="download-excel-btn" style="padding:11px 18px;">⬇ Download Excel</button>
+      </div>
+      <div class="col-labels" style="grid-template-columns:1fr 1fr 1.2fr 1fr 1fr 1.4fr auto;">
+        <div>Reference</div><div>Patient</div><div>Phone / Service</div><div>Date</div><div>Time</div><div>Notes</div><div></div>
+      </div>
+      <div id="appointments-list"><!-- rows injected by JS --></div>
+    </section>
+
+    <!-- ---- Collection & Expenses Panel ---- -->
+    <section class="panel" id="panel-finance" style="display:none;">
+      <div class="panel-head">
+        <div>
+          <h2>Collection &amp; Expenses</h2>
+          <p>Log daily money in (collections) and money out (expenses).</p>
+        </div>
+      </div>
+
+      <form id="finance-form" style="margin-bottom:24px;">
+        <div class="field-row">
+          <div class="field">
+            <label for="f-date">Date</label>
+            <input type="date" id="f-date" required>
+          </div>
+          <div class="field">
+            <label for="f-type">Type</label>
+            <select id="f-type" required>
+              <option value="Collection">Collection</option>
+              <option value="Expense">Expense</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="f-amount">Amount (₹)</label>
+            <input type="number" id="f-amount" min="0" step="0.01" required>
+          </div>
+          <div class="field">
+            <label for="f-desc">Description <span style="font-weight:400;color:var(--ink-soft)">(e.g. "Consultation fees", "Electricity bill")</span></label>
+            <input type="text" id="f-desc">
+          </div>
+        </div>
+        <button type="submit" class="btn-primary" id="finance-save-btn" style="width:auto; padding:12px 26px;">Add Entry</button>
+      </form>
+
+      <div class="finance-summary" id="finance-summary"></div>
+
+      <div class="col-labels" style="grid-template-columns:1fr .8fr 1fr 1.6fr auto;">
+        <div>Date</div><div>Type</div><div>Amount (₹)</div><div>Description</div><div></div>
+      </div>
+      <div id="finance-list"><!-- rows injected by JS --></div>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  /* ============================================================
+     TODO — must match the SUPABASE_URL / SUPABASE_ANON_KEY used in index.html
+     ============================================================ */
+  const SUPABASE_URL = "https://fnhrhwetirpibloszobv.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_FTES6iQh4D-y6JtdD3LmDA_4hTA56A4";
+
+  const { createClient } = supabase;
+  const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  console.log('Supabase client ready:', !!db);
+
+  const dashboard = document.getElementById('dashboard');
+  const toast = document.getElementById('toast');
+
+  function showToast(msg){
+    toast.textContent = msg;
+    toast.classList.add('show');
+    setTimeout(() => toast.classList.remove('show'), 2200);
+  }
+
+  /* ================= PIN GATE ================= */
+  const ADMIN_PIN = "4821"; // TODO: change this to your own 4-6 digit PIN
+
+  const pinScreen = document.getElementById('pin-screen');
+  const pinForm = document.getElementById('pin-form');
+  const pinInput = document.getElementById('pin-input');
+  const pinError = document.getElementById('pin-error');
+  const pinClinicName = document.getElementById('pin-clinic-name');
+
+  // Show the real clinic name on the PIN screen (public read, no PIN needed for this)
+  db.from('SAFSettings').select('clinic_name').eq('id', 1).single()
+    .then(({ data }) => { if (data && data.clinic_name) pinClinicName.textContent = data.clinic_name; })
+    .catch(() => {});
+
+  pinForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (pinInput.value.trim() === ADMIN_PIN) {
+      sessionStorage.setItem('safAdminUnlocked', 'true');
+      unlockDashboard();
+    } else {
+      pinError.classList.add('show');
+      pinInput.value = '';
+      pinInput.focus();
+    }
+  });
+
+  function unlockDashboard(){
+    pinScreen.style.display = 'none';
+    dashboard.style.display = 'block';
+    loadSettings();
+    loadServices();
+    loadAppointments();
+    loadFinance();
+  }
+
+  /* ================= MENU / PANEL SWITCHING ================= */
+  const menuButtons = document.querySelectorAll('.menu-btn');
+  const panels = {
+    'panel-clinic-info': document.getElementById('panel-clinic-info'),
+    'panel-services': document.getElementById('panel-services'),
+    'panel-appointments': document.getElementById('panel-appointments'),
+    'panel-finance': document.getElementById('panel-finance'),
+  };
+  menuButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      menuButtons.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      Object.entries(panels).forEach(([id, el]) => {
+        el.style.display = (id === btn.dataset.panel) ? 'block' : 'none';
+      });
+    });
+  });
+
+  // Stay unlocked for the rest of this browser tab session
+  if (sessionStorage.getItem('safAdminUnlocked') === 'true') {
+    unlockDashboard();
+  }
+
+  /* ================= CLINIC SETTINGS ================= */
+  const settingsForm = document.getElementById('settings-form');
+  const settingsSaveBtn = document.getElementById('settings-save-btn');
+
+  function getInitials(name){
+    const words = (name || '').trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return '';
+    if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
+    return words.slice(0, 2).map(w => w[0]).join('').toUpperCase();
+  }
+
+  async function loadSettings(){
+    const { data, error } = await db.from('SAFSettings').select('*').eq('id', 1).single();
+    if (error || !data) { showToast('Could not load clinic info.'); return; }
+    document.getElementById('s-name').value = data.clinic_name;
+    document.getElementById('s-tagline').value = data.tagline;
+    document.getElementById('s-open').value = data.opening_time;
+    document.getElementById('s-close').value = data.closing_time;
+    document.getElementById('s-days').value = data.working_days;
+    document.getElementById('s-closed').value = data.closed_note;
+    document.getElementById('s-contact').value = data.ContactNo || '';
+    document.getElementById('s-address').value = data.address || '';
+    document.getElementById('brand-mark').textContent = getInitials(data.clinic_name);
+    document.getElementById('topbar-title').textContent = `${data.clinic_name} — Admin`;
+  }
+
+  settingsForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    settingsSaveBtn.disabled = true;
+    settingsSaveBtn.textContent = 'Saving…';
+
+    const payload = {
+      clinic_name: document.getElementById('s-name').value.trim(),
+      tagline: document.getElementById('s-tagline').value.trim(),
+      opening_time: document.getElementById('s-open').value,
+      closing_time: document.getElementById('s-close').value,
+      working_days: document.getElementById('s-days').value.trim(),
+      closed_note: document.getElementById('s-closed').value.trim(),
+      ContactNo: document.getElementById('s-contact').value.trim(),
+      address: document.getElementById('s-address').value.trim(),
+      updated_at: new Date().toISOString()
+    };
+
+    const { error } = await db.from('SAFSettings').update(payload).eq('id', 1);
+
+    settingsSaveBtn.disabled = false;
+    settingsSaveBtn.textContent = 'Save Clinic Info';
+
+    if (error) { showToast('Error saving: ' + error.message); return; }
+    document.getElementById('brand-mark').textContent = getInitials(payload.clinic_name);
+    document.getElementById('topbar-title').textContent = `${payload.clinic_name} — Admin`;
+    showToast('Clinic info saved ✓');
+  });
+
+  /* ================= SERVICES ================= */
+  const servicesList = document.getElementById('services-list');
+  let services = [];
+
+  async function loadServices(){
+    const { data, error } = await db.from('SAFServices').select('*').order('sort_order', { ascending: true });
+    if (error) { showToast('Could not load services.'); return; }
+    services = data || [];
+    renderServiceRows();
+  }
+
+  function renderServiceRows(){
+    servicesList.innerHTML = '';
+    services.forEach(s => servicesList.appendChild(buildServiceRow(s)));
+  }
+
+  function buildServiceRow(s){
+    const row = document.createElement('div');
+    row.className = 'service-row';
+    row.dataset.id = s.id || '';
+    row.innerHTML = `
+      <input type="text" class="f-name" placeholder="Service name" value="${escapeAttr(s.name || '')}">
+      <input type="number" class="f-price" placeholder="0" min="0" value="${s.price ?? ''}">
+      <textarea class="f-desc" placeholder="Short description" rows="1">${escapeHtml(s.description || '')}</textarea>
+      <label class="active-toggle"><input type="checkbox" class="f-active" ${s.is_active === false ? '' : 'checked'}> Active</label>
+      <div class="row-actions">
+        <button type="button" class="icon-btn save">Save</button>
+        <button type="button" class="icon-btn delete">Delete</button>
+      </div>
+    `;
+    row.querySelector('.save').addEventListener('click', () => saveServiceRow(row, s));
+    row.querySelector('.delete').addEventListener('click', () => deleteServiceRow(row, s));
+    return row;
+  }
+
+  function escapeHtml(str){
+    return String(str).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  }
+  function escapeAttr(str){
+    return escapeHtml(str).replace(/"/g, '&quot;');
+  }
+
+  async function saveServiceRow(row, original){
+    const name = row.querySelector('.f-name').value.trim();
+    const price = parseFloat(row.querySelector('.f-price').value) || 0;
+    const description = row.querySelector('.f-desc').value.trim();
+    const is_active = row.querySelector('.f-active').checked;
+
+    if (!name){ showToast('Service name is required.'); return; }
+
+    const payload = { name, price, description, is_active };
+    let error;
+
+    if (original.id) {
+      // Update existing row
+      ({ error } = await db.from('SAFServices').update(payload).eq('id', original.id));
+      console.log('Service update:', { payload, id: original.id, error });
+    } else {
+      // Insert new row
+      payload.sort_order = services.length;
+      const { data, error: insertError } = await db.from('SAFServices').insert([payload]).select().single();
+      error = insertError;
+      console.log('Service insert:', { payload, data, error });
+      if (!error && data) { original.id = data.id; row.dataset.id = data.id; }
+    }
+
+    if (error) { showToast('Error saving service: ' + error.message); return; }
+    showToast('Service saved ✓');
+  }
+
+  async function deleteServiceRow(row, original){
+    if (!confirm(`Delete "${original.name || 'this service'}"? This can't be undone.`)) return;
+
+    if (original.id) {
+      const { error } = await db.from('SAFServices').delete().eq('id', original.id);
+      if (error) { showToast('Error deleting: ' + error.message); return; }
+    }
+    services = services.filter(s => s !== original);
+    row.remove();
+    showToast('Service deleted');
+  }
+
+  document.getElementById('add-service-btn').addEventListener('click', () => {
+    const blank = { id: null, name: '', price: 0, description: '', is_active: true };
+    services.push(blank);
+    servicesList.appendChild(buildServiceRow(blank));
+  });
+
+  /* ================= APPOINTMENTS ================= */
+  const appointmentsList = document.getElementById('appointments-list');
+  const apptSearchInput = document.getElementById('appt-search');
+  let appointmentsData = [];
+
+  async function loadAppointments(){
+    const { data, error } = await db.from('SAFAppointment')
+      .select('*').order('appointment_date', { ascending: true }).order('appointment_time', { ascending: true });
+    console.log('Appointments fetch:', { data, error });
+
+    if (error) {
+      appointmentsList.innerHTML = `<p style="font-size:.85rem;color:var(--ink-soft);padding:10px 0;">Could not load appointments. ${escapeHtml(error.message)}</p>`;
+      return;
+    }
+
+    appointmentsData = data || [];
+    renderAppointments(appointmentsData);
+  }
+
+  function formatDateHeading(dateStr){
+    if (!dateStr) return 'No date';
+    const d = new Date(dateStr + 'T00:00:00');
+    return d.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  }
+
+  function renderAppointments(list){
+    if (!list || !list.length) {
+      appointmentsList.innerHTML = `<p style="font-size:.85rem;color:var(--ink-soft);padding:10px 0;">No appointments found.</p>`;
+      return;
+    }
+
+    // Group appointments by date, preserving the ascending order they arrived in
+    const groups = [];
+    const groupIndex = {};
+    list.forEach(a => {
+      const key = a.appointment_date || 'No date';
+      if (!(key in groupIndex)) {
+        groupIndex[key] = groups.length;
+        groups.push({ date: key, items: [] });
+      }
+      groups[groupIndex[key]].items.push(a);
+    });
+
+    appointmentsList.innerHTML = groups.map(g => `
+      <div class="appt-date-heading">${escapeHtml(formatDateHeading(g.date))} <span class="appt-date-count">(${g.items.length})</span></div>
+      ${g.items.map(a => `
+        <div class="appt-row" data-id="${a.id}">
+          <div class="appt-ref">${escapeHtml(a.reference || '—')}</div>
+          <div>${escapeHtml(a.patient_name || '')}</div>
+          <div>${escapeHtml(a.phone || '')}<div class="appt-sub">${escapeHtml(a.service || '')}</div></div>
+          <div>${escapeHtml(a.appointment_date || '')}</div>
+          <div>${escapeHtml(a.appointment_time || '')}</div>
+          <div class="appt-sub">${escapeHtml(a.notes || '—')}</div>
+          <div><button type="button" class="icon-btn delete appt-delete-btn">Delete</button></div>
+        </div>
+      `).join('')}
+    `).join('');
+
+    appointmentsList.querySelectorAll('.appt-delete-btn').forEach(btn => {
+      btn.addEventListener('click', async (e) => {
+        const row = e.target.closest('.appt-row');
+        const id = row.dataset.id;
+        if (!confirm('Delete this appointment? This cannot be undone.')) return;
+        const { error } = await db.from('SAFAppointment').delete().eq('id', id);
+        if (error) { showToast('Error deleting: ' + error.message); return; }
+        appointmentsData = appointmentsData.filter(a => a.id !== id);
+        renderAppointments(filterAppointments(apptSearchInput.value));
+        showToast('Appointment deleted');
+      });
+    });
+  }
+
+  function filterAppointments(query){
+    const q = query.trim().toLowerCase();
+    if (!q) return appointmentsData;
+    return appointmentsData.filter(a =>
+      (a.patient_name || '').toLowerCase().includes(q) ||
+      (a.phone || '').toLowerCase().includes(q)
+    );
+  }
+
+  apptSearchInput.addEventListener('input', () => {
+    renderAppointments(filterAppointments(apptSearchInput.value));
+  });
+
+  document.getElementById('download-excel-btn').addEventListener('click', () => {
+    const list = filterAppointments(apptSearchInput.value);
+    if (!list.length) { showToast('No appointments to download.'); return; }
+
+    const rows = list.map(a => ({
+      'Reference': a.reference || '',
+      'Patient Name': a.patient_name || '',
+      'Phone': a.phone || '',
+      'Service': a.service || '',
+      'Date': a.appointment_date || '',
+      'Time': a.appointment_time || '',
+      'Notes': a.notes || ''
+    }));
+
+    const worksheet = XLSX.utils.json_to_sheet(rows);
+    worksheet['!cols'] = [
+      { wch: 12 }, { wch: 20 }, { wch: 14 }, { wch: 22 }, { wch: 12 }, { wch: 10 }, { wch: 30 }
+    ];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Appointments');
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    XLSX.writeFile(workbook, `SAF-Clinic-Appointments-${todayStr}.xlsx`);
+  });
+
+  /* ================= COLLECTION & EXPENSES ================= */
+  const financeForm = document.getElementById('finance-form');
+  const financeSaveBtn = document.getElementById('finance-save-btn');
+  const financeList = document.getElementById('finance-list');
+  const financeSummary = document.getElementById('finance-summary');
+  let financeData = [];
+
+  // Default the date field to today
+  document.getElementById('f-date').value = new Date().toISOString().split('T')[0];
+
+  async function loadFinance(){
+    const { data, error } = await db.from('SAFFinance')
+      .select('*').order('entry_date', { ascending: false }).order('created_at', { ascending: false });
+    console.log('Finance fetch:', { data, error });
+
+    if (error) {
+      financeList.innerHTML = `<p style="font-size:.85rem;color:var(--ink-soft);padding:10px 0;">Could not load entries. ${escapeHtml(error.message)}</p>`;
+      financeSummary.innerHTML = '';
+      return;
+    }
+    financeData = data || [];
+    renderFinance();
+  }
+
+  function renderFinanceSummary(){
+    const totalCollection = financeData.filter(f => f.entry_type === 'Collection').reduce((sum, f) => sum + Number(f.amount || 0), 0);
+    const totalExpense = financeData.filter(f => f.entry_type === 'Expense').reduce((sum, f) => sum + Number(f.amount || 0), 0);
+    const net = totalCollection - totalExpense;
+    financeSummary.innerHTML = `
+      <div class="finance-summary-card collection">
+        <div class="label">Total Collection</div>
+        <div class="value">₹${totalCollection.toLocaleString('en-IN')}</div>
+      </div>
+      <div class="finance-summary-card expense">
+        <div class="label">Total Expenses</div>
+        <div class="value">₹${totalExpense.toLocaleString('en-IN')}</div>
+      </div>
+      <div class="finance-summary-card">
+        <div class="label">Net</div>
+        <div class="value" style="color:${net >= 0 ? '#1DA851' : 'var(--danger)'};">₹${net.toLocaleString('en-IN')}</div>
+      </div>
+    `;
+  }
+
+  function renderFinance(){
+    renderFinanceSummary();
+
+    if (!financeData.length) {
+      financeList.innerHTML = `<p style="font-size:.85rem;color:var(--ink-soft);padding:10px 0;">No entries yet.</p>`;
+      return;
+    }
+
+    financeList.innerHTML = financeData.map(f => `
+      <div class="finance-row" data-id="${f.id}">
+        <input type="date" class="f-edit-date" value="${f.entry_date || ''}" style="padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);">
+        <select class="f-edit-type" style="padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);">
+          <option value="Collection" ${f.entry_type === 'Collection' ? 'selected' : ''}>Collection</option>
+          <option value="Expense" ${f.entry_type === 'Expense' ? 'selected' : ''}>Expense</option>
+        </select>
+        <input type="number" class="f-edit-amount" min="0" step="0.01" value="${f.amount ?? 0}" style="padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);">
+        <input type="text" class="f-edit-desc" value="${escapeHtml(f.description || '')}" style="padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);">
+        <div class="row-actions">
+          <button type="button" class="icon-btn save fin-save-btn">Save</button>
+          <button type="button" class="icon-btn delete fin-delete-btn">Delete</button>
+        </div>
+      </div>
+    `).join('');
+
+    financeList.querySelectorAll('.finance-row').forEach(row => {
+      const id = row.dataset.id;
+
+      row.querySelector('.fin-save-btn').addEventListener('click', async () => {
+        const payload = {
+          entry_date: row.querySelector('.f-edit-date').value,
+          entry_type: row.querySelector('.f-edit-type').value,
+          amount: parseFloat(row.querySelector('.f-edit-amount').value) || 0,
+          description: row.querySelector('.f-edit-desc').value.trim()
+        };
+        const { error } = await db.from('SAFFinance').update(payload).eq('id', id);
+        if (error) { showToast('Error saving: ' + error.message); return; }
+        showToast('Entry updated ✓');
+        loadFinance();
+      });
+
+      row.querySelector('.fin-delete-btn').addEventListener('click', async () => {
+        if (!confirm('Delete this entry? This cannot be undone.')) return;
+        const { error } = await db.from('SAFFinance').delete().eq('id', id);
+        if (error) { showToast('Error deleting: ' + error.message); return; }
+        financeData = financeData.filter(f => f.id !== id);
+        renderFinance();
+        showToast('Entry deleted');
+      });
+    });
+  }
+
+  financeForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    financeSaveBtn.disabled = true;
+    financeSaveBtn.textContent = 'Adding…';
+
+    const payload = {
+      entry_date: document.getElementById('f-date').value,
+      entry_type: document.getElementById('f-type').value,
+      amount: parseFloat(document.getElementById('f-amount').value) || 0,
+      description: document.getElementById('f-desc').value.trim()
+    };
+
+    const { error } = await db.from('SAFFinance').insert([payload]);
+
+    financeSaveBtn.disabled = false;
+    financeSaveBtn.textContent = 'Add Entry';
+
+    if (error) { showToast('Error saving: ' + error.message); return; }
+
+    financeForm.reset();
+    document.getElementById('f-date').value = new Date().toISOString().split('T')[0];
+    showToast('Entry added ✓');
+    loadFinance();
+  });
+
+</script>
+
+</body>
+</html>
